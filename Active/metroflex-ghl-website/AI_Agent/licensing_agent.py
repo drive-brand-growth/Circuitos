@@ -282,7 +282,7 @@ def main():
     """Test the Licensing Agent"""
     # Test configuration
     api_key = os.getenv('OPENAI_API_KEY')
-    kb_path = 'METROFLEX_EVENTS_KB_V3_EVENTS_ONLY.json'  # Will be updated with licensing KB
+    kb_path = 'METROFLEX_COMPLETE_KB_V3.json'
 
     agent = LicensingQualificationAgent(api_key, kb_path)
 
