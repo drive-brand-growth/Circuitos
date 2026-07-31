@@ -53,7 +53,7 @@ logger.info("Initializing AI agents...")
 try:
     licensing_agent = LicensingQualificationAgent(
         openai_api_key=OPENAI_API_KEY,
-        knowledge_base_path='METROFLEX_EVENTS_KB_V3_EVENTS_ONLY.json'  # Will use licensing section
+        knowledge_base_path='METROFLEX_COMPLETE_KB_V3.json'
     )
     logger.info("✅ Licensing Agent initialized")
 except Exception as e:
