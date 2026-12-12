@@ -29,7 +29,9 @@ class LicensingLead:
     existing_gym_sqft: int
     location: str
     passion_score: int  # 1-10 self-reported
-    query: str
+    # The HTTP contract sends the chat text as the top-level `query`, not
+    # inside lead_data. Scoring does not read this field.
+    query: str = ""
 
 
 class LicensingQualificationAgent:
@@ -239,9 +241,16 @@ Always calculate ROI and emphasize the MetroFlex legacy."""
             'high_intent': high_intent
         }
 
-        # Calculate qualification score if lead data provided
+        # Calculate qualification score if lead data provided.
+        # The published POST /api/licensing/chat body puts the utterance in
+        # the top-level `query` and does not repeat it inside lead_data.
+        # Requiring it here raised TypeError after the model call, so the
+        # route returned 500 and a qualified lead was never posted to GHL.
         if lead_data:
-            lead = LicensingLead(**lead_data)
+            payload = dict(lead_data)
+            if not payload.get("query"):
+                payload["query"] = query
+            lead = LicensingLead(**payload)
             qualification = self.calculate_qualification_score(lead)
             result['qualification_score'] = qualification
 

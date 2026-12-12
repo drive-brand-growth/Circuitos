@@ -28,7 +28,9 @@ class MemberProspect:
     budget: float
     commitment_level: int  # 1-10
     location: str
-    query: str
+    # The HTTP contract sends the chat text as the top-level `query`, not
+    # inside prospect_data. Tier selection does not read this field.
+    query: str = ""
 
 
 class GymMemberOnboardingAgent:
@@ -259,9 +261,16 @@ Always emphasize the MetroFlex legacy and community."""
             'high_intent': high_intent
         }
 
-        # Calculate recommendation if prospect data provided
+        # Calculate recommendation if prospect data provided.
+        # POST /api/gym/chat sends the utterance as the top-level `query`
+        # and does not repeat it inside prospect_data. Requiring it here
+        # raised TypeError after the model call, so the route returned 500
+        # and a Founder's prospect was never posted to GHL.
         if prospect_data:
-            prospect = MemberProspect(**prospect_data)
+            payload = dict(prospect_data)
+            if not payload.get("query"):
+                payload["query"] = query
+            prospect = MemberProspect(**payload)
             recommendation = self.calculate_membership_recommendation(prospect)
             result['recommendation'] = recommendation
 
