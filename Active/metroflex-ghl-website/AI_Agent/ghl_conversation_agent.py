@@ -577,6 +577,48 @@ def handle_conversation(
 # API ENDPOINT (for unified_api_server.py)
 # =============================================================================
 
+def _parse_history_timestamp(raw) -> datetime:
+    """Parse a history timestamp, or stamp now when the documented payload omits it."""
+    if isinstance(raw, datetime):
+        return raw
+    if not raw:
+        return datetime.now()
+    text = str(raw).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return datetime.now()
+
+
+def _history_from_request(raw_history) -> List[ConversationMessage]:
+    """Build ConversationMessage rows from the webhook history list.
+
+    WORLD_CLASS_GHL_AGENTS_COMPLETE.md documents history items as
+    {sender, content} with no timestamp. Requiring msg['timestamp']
+    raised KeyError and the route returned 500 before any bot reply.
+    """
+    messages: List[ConversationMessage] = []
+    if not isinstance(raw_history, list):
+        return messages
+    for msg in raw_history:
+        if not isinstance(msg, dict):
+            continue
+        sender = msg.get("sender")
+        content = msg.get("content")
+        if sender is None or content is None:
+            continue
+        messages.append(
+            ConversationMessage(
+                timestamp=_parse_history_timestamp(msg.get("timestamp")),
+                sender=str(sender),
+                content=str(content),
+            )
+        )
+    return messages
+
+
 def conversation_api(request_data: Dict) -> Dict:
     """
     API endpoint for GHL webhook integration
@@ -611,14 +653,7 @@ def conversation_api(request_data: Dict) -> Dict:
         contact_phone=request_data['contact_phone'],
         contact_email=request_data.get('contact_email'),
         lpr_score=request_data.get('lpr_score', 50),
-        message_history=[
-            ConversationMessage(
-                timestamp=datetime.fromisoformat(msg['timestamp']),
-                sender=msg['sender'],
-                content=msg['content']
-            )
-            for msg in request_data.get('conversation_history', [])
-        ],
+        message_history=_history_from_request(request_data.get('conversation_history', [])),
         objections_raised=request_data.get('objections_raised', []),
         current_awareness_level=request_data.get('current_awareness_level', 2),
         handoff_score=request_data.get('handoff_score', 0),
