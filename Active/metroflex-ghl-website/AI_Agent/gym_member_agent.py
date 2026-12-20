@@ -10,7 +10,7 @@ import os
 import json
 import logging
 from typing import Dict, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 from openai import OpenAI
 
@@ -29,6 +29,22 @@ class MemberProspect:
     commitment_level: int  # 1-10
     location: str
     query: str
+
+
+def member_prospect_from_payload(prospect_data: Dict, query: str) -> MemberProspect:
+    """Build a MemberProspect from the published chat body.
+
+    WORLD_CLASS_GHL_AGENTS_COMPLETE.md sends fitness_goal and omits
+    workout_frequency, location, and nested query. Founder's selection
+    uses commitment_level and budget, so the omitted fields can default.
+    """
+    allowed = {f.name for f in fields(MemberProspect)}
+    payload = {k: v for k, v in dict(prospect_data).items() if k in allowed}
+    if not payload.get("query"):
+        payload["query"] = query
+    payload.setdefault("workout_frequency", "")
+    payload.setdefault("location", "")
+    return MemberProspect(**payload)
 
 
 class GymMemberOnboardingAgent:
@@ -259,9 +275,14 @@ Always emphasize the MetroFlex legacy and community."""
             'high_intent': high_intent
         }
 
-        # Calculate recommendation if prospect data provided
+        # Calculate recommendation if prospect data provided.
+        # The WORLD_CLASS gym example sends fitness_goal and omits
+        # workout_frequency / location / nested query. Constructing
+        # MemberProspect from that body raised TypeError after the model
+        # call, so /api/gym/chat returned 500 and the prospect never
+        # reached GHL.
         if prospect_data:
-            prospect = MemberProspect(**prospect_data)
+            prospect = member_prospect_from_payload(prospect_data, query)
             recommendation = self.calculate_membership_recommendation(prospect)
             result['recommendation'] = recommendation
 

@@ -9,7 +9,7 @@ import os
 import json
 import logging
 from typing import Dict, List, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from openai import OpenAI
 
 # Configure logging
@@ -30,6 +30,21 @@ class LicensingLead:
     location: str
     passion_score: int  # 1-10 self-reported
     query: str
+
+
+def licensing_lead_from_payload(lead_data: Dict, query: str) -> LicensingLead:
+    """Build a LicensingLead from the published chat body.
+
+    WORLD_CLASS_GHL_AGENTS_COMPLETE.md sends lead_data without
+    existing_gym_sqft and without a nested query. Extra keys from a GHL
+    contact passthrough used to raise TypeError after the model call.
+    """
+    allowed = {f.name for f in fields(LicensingLead)}
+    payload = {k: v for k, v in dict(lead_data).items() if k in allowed}
+    if not payload.get("query"):
+        payload["query"] = query
+    payload.setdefault("existing_gym_sqft", 0)
+    return LicensingLead(**payload)
 
 
 class LicensingQualificationAgent:
@@ -239,9 +254,13 @@ Always calculate ROI and emphasize the MetroFlex legacy."""
             'high_intent': high_intent
         }
 
-        # Calculate qualification score if lead data provided
+        # Calculate qualification score if lead data provided.
+        # The WORLD_CLASS licensing example omits existing_gym_sqft (and
+        # nested query). Requiring those fields raised TypeError after the
+        # model call, so /api/licensing/chat returned 500 and a qualified
+        # lead was never posted to GHL.
         if lead_data:
-            lead = LicensingLead(**lead_data)
+            lead = licensing_lead_from_payload(lead_data, query)
             qualification = self.calculate_qualification_score(lead)
             result['qualification_score'] = qualification
 
