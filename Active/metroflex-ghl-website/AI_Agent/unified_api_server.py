@@ -28,6 +28,7 @@ from flask_cors import CORS
 import requests
 from licensing_agent import LicensingQualificationAgent
 from gym_member_agent import GymMemberOnboardingAgent
+from events_agent import EventsAgent
 from ghl_workflow_agent import generate_workflow_api
 from ghl_conversation_agent import conversation_api
 
@@ -70,6 +71,16 @@ except Exception as e:
     logger.error(f"❌ Failed to initialize Gym Member Agent: {e}")
     gym_agent = None
 
+try:
+    events_agent = EventsAgent(
+        openai_api_key=OPENAI_API_KEY,
+        knowledge_base_path='METROFLEX_EVENTS_KB_V3_EVENTS_ONLY.json'
+    )
+    logger.info("✅ Events Agent initialized")
+except Exception as e:
+    logger.error(f"❌ Failed to initialize Events Agent: {e}")
+    events_agent = None
+
 
 def send_to_ghl(payload: dict) -> bool:
     """Send lead to GoHighLevel webhook"""
@@ -94,7 +105,8 @@ def health_check():
         'status': 'healthy',
         'agents': {
             'licensing': licensing_agent is not None,
-            'gym_member': gym_agent is not None
+            'gym_member': gym_agent is not None,
+            'events': events_agent is not None
         },
         'ghl_configured': GHL_WEBHOOK_URL != '' and 'placeholder' not in GHL_WEBHOOK_URL
     }), 200
@@ -237,13 +249,47 @@ def gym_chat():
 @app.route('/api/events/chat', methods=['POST'])
 def events_chat():
     """
-    Events chat endpoint (existing functionality)
-    Placeholder - integrate existing events agent here
+    Events chat endpoint.
+
+    Request:
+    {
+        "query": "How much is a vendor booth?",
+        "lead_data": {  // Optional
+            "name": "FitSupps Inc",
+            "email": "vendors@fitsupps.com"
+        }
+    }
     """
-    return jsonify({
-        'response': 'Events agent endpoint - integrate existing metroflex_ai_agent_enhanced.py',
-        'high_intent': False
-    }), 200
+    if not events_agent:
+        return jsonify({'error': 'Events agent not available'}), 503
+
+    try:
+        data = request.json or {}
+        query = data.get('query', '')
+        lead_data = data.get('lead_data')
+
+        if not query:
+            return jsonify({'error': 'Query is required'}), 400
+
+        result = events_agent.generate_response(query, lead_data)
+
+        ghl_sent = False
+        if 'ghl_payload' in result:
+            ghl_sent = send_to_ghl(result['ghl_payload'])
+
+        response = {
+            'response': result['response'],
+            'high_intent': result.get('high_intent', False),
+            'ghl_sent': ghl_sent
+        }
+
+        logger.info(f"Events query processed: {query[:50]}... (High intent: {response['high_intent']})")
+
+        return jsonify(response), 200
+
+    except Exception as e:
+        logger.error(f"Error in events chat: {e}")
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/workflow/generate', methods=['POST'])
@@ -317,7 +363,7 @@ def conversation_handle():
         # Send to GHL if handoff triggered
         if result.get('trigger_handoff'):
             handoff_payload = {
-                "contact_id": data['contact_id'],
+                "contact_id": data.get('contact_id') or data.get('contact_phone') or data.get('contact_name'),
                 "handoff_urgency": result['handoff_urgency'],
                 "handoff_reason": result['handoff_reason'],
                 "assigned_to": "sales_team"
@@ -351,7 +397,7 @@ def agents_status():
                 'founders_value': '$2,500 x 100 = $250k'
             },
             'events': {
-                'available': True,
+                'available': events_agent is not None,
                 'endpoint': '/api/events/chat',
                 'revenue_coverage': '$125k/year'
             },
@@ -387,6 +433,7 @@ if __name__ == '__main__':
     logger.info(f"🚀 Starting MetroFlex Unified AI Agent Server on port {PORT}")
     logger.info(f"   Licensing Agent: {'✅ Ready' if licensing_agent else '❌ Not available'}")
     logger.info(f"   Gym Member Agent: {'✅ Ready' if gym_agent else '❌ Not available'}")
+    logger.info(f"   Events Agent: {'✅ Ready' if events_agent else '❌ Not available'}")
     logger.info(f"   GHL Webhook: {'✅ Configured' if GHL_WEBHOOK_URL and 'placeholder' not in GHL_WEBHOOK_URL else '⚠️  Not configured'}")
     logger.info(f"   Revenue Potential: $420k-$975k/year")
 

@@ -603,12 +603,18 @@ def conversation_api(request_data: Dict) -> Dict:
     }
     """
 
-    # Build conversation state
+    # Build conversation state. The published smoke-test body omits contact_id.
+    contact_id = (
+        request_data.get('contact_id')
+        or request_data.get('contact_phone')
+        or request_data.get('contact_name')
+        or 'unknown'
+    )
     conversation_state = ConversationState(
         conversation_id=request_data.get('conversation_id', f"conv_{int(datetime.now().timestamp())}"),
-        contact_id=request_data['contact_id'],
-        contact_name=request_data['contact_name'],
-        contact_phone=request_data['contact_phone'],
+        contact_id=contact_id,
+        contact_name=request_data.get('contact_name') or 'Unknown',
+        contact_phone=request_data.get('contact_phone') or '',
         contact_email=request_data.get('contact_email'),
         lpr_score=request_data.get('lpr_score', 50),
         message_history=[
